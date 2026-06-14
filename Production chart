@@ -1,0 +1,107 @@
+# main.py
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+import sqlite3
+from typing import List
+from datetime import datetime
+
+app = FastAPI()
+
+# اجازه دادن به موبایل‌ها و لپ‌تاپ‌ها برای اتصال به سرور
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ساخت دیتابیس و جدول‌ها در اولین اجرا
+def init_db():
+    conn = sqlite3.connect("uht_production.db")
+    cursor = conn.cursor()
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS products (
+            id TEXT PRIMARY KEY,
+            date TEXT,
+            category TEXT,
+            filler TEXT,
+            speed INTEGER,
+            name TEXT
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS logs (
+            id TEXT PRIMARY KEY,
+            productId TEXT,
+            date TEXT,
+            filler TEXT,
+            hour INTEGER,
+            counterVal INTEGER
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+init_db()
+
+# مدل‌های داده‌ای
+class ProductModel(BaseModel):
+    id: str
+    date: str
+    category: str
+    filler: str
+    speed: int
+    name: str
+
+class LogModel(BaseModel):
+    id: str
+    productId: str
+    date: str
+    filler: str
+    hour: int
+    counterVal: int
+
+@app.post("/saveProduct")
+def save_product(prod: ProductModel):
+    conn = sqlite3.connect("uht_production.db")
+    cursor = conn.cursor()
+    try:
+        cursor.execute("INSERT INTO products VALUES (?, ?, ?, ?, ?, ?)", 
+                       (prod.id, prod.date, prod.category, prod.filler, prod.speed, prod.name))
+        conn.commit()
+        return {"status": "success"}
+    except:
+        return {"status": "exists_or_error"}
+    finally:
+        conn.close()
+
+@app.post("/saveLog")
+def save_log(log: LogModel):
+    conn = sqlite3.connect("uht_production.db")
+    cursor = conn.cursor()
+    cursor.execute("INSERT INTO logs VALUES (?, ?, ?, ?, ?, ?)", 
+                   (log.id, log.productId, log.date, log.filler, log.hour, log.counterVal))
+    conn.commit()
+    conn.close()
+    return {"status": "success"}
+
+@app.get("/getDatabase")
+def get_database():
+    conn = sqlite3.connect("uht_production.db")
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    
+    cursor.execute("SELECT * FROM products")
+    products = [dict(row) for row in cursor.fetchall()]
+    
+    cursor.execute("SELECT * FROM logs")
+    logs = [dict(row) for row in cursor.fetchall()]
+    
+    conn.close()
+    return {"products": products, "logs": logs}
+
+@app.get("/")
+def read_root():
+    return {"message": "UHT Private Production Server is Running Online!"}
